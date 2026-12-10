@@ -77,12 +77,10 @@ def test_parallel_sessions_with_identical_accounts_are_strictly_isolated() -> No
                 )
                 assert r2.status_code == 200
 
-                r3 = await ac.post(
-                    "/decide",
-                    json=build_valid_event("BILL_PAY", session_id=sid, seq=3),
-                )
+                bill = build_valid_event("BILL_PAY", session_id=sid, seq=3)
+                r3 = await ac.post("/decide", json=bill)
                 assert r3.status_code == 200
-                assert r3.json()["balance_after"] == opening
+                assert r3.json()["balance_after"] == opening - bill["amount"]
 
             await asyncio.gather(*(_exercise_session(s, b, v) for s, b, v in sessions))
 
@@ -95,7 +93,7 @@ def test_parallel_sessions_with_identical_accounts_are_strictly_isolated() -> No
             for sid, opening, rule_ver in sessions:
                 state = await store.get_session(sid)
                 assert state is not None
-                assert state.accounts["A-113"].available_balance == opening
+                assert state.accounts["A-113"].available_balance == opening - 3200
                 assert state.active_raw_ruleset is not None
                 assert state.active_raw_ruleset.version == rule_ver
                 assert state.next_expected_seq == 4

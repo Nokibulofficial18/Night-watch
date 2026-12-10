@@ -9,6 +9,7 @@ from app.domain.constants import ErrorCode
 from app.domain.dispatcher import ExecutionHook, SessionEventDispatcher
 from app.domain.errors import NightWatchError
 from app.domain.sequencer import ClockProtocol, RealMonotonicClock
+from app.domain.transaction_processor import RuleEvaluatorProtocol, TransactionProcessor
 from app.storage.base import PassthroughRuleCompiler, RuleCompilerProtocol, SessionStore
 from app.storage.memory import InMemorySessionStore
 
@@ -17,13 +18,14 @@ def create_app(
     *,
     session_store: SessionStore | None = None,
     rule_compiler: RuleCompilerProtocol | None = None,
+    rule_evaluator: RuleEvaluatorProtocol | None = None,
     clock: ClockProtocol | None = None,
     before_execute_hook: ExecutionHook | None = None,
 ) -> FastAPI:
     """Create a configured Night Watch FastAPI instance with isolated dependencies."""
     application = FastAPI(
         title="Night Watch",
-        version="0.2.0",
+        version="0.3.0",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -34,14 +36,17 @@ def create_app(
         rule_compiler if rule_compiler is not None else PassthroughRuleCompiler()
     )
     resolved_clock = clock if clock is not None else RealMonotonicClock()
+    tx_processor = TransactionProcessor(rule_evaluator=rule_evaluator)
 
     application.state.session_store = resolved_store
     application.state.rule_compiler = resolved_compiler
     application.state.clock = resolved_clock
+    application.state.transaction_processor = tx_processor
     application.state.dispatcher = SessionEventDispatcher(
         session_store=resolved_store,
         rule_compiler=resolved_compiler,
         clock=resolved_clock,
+        transaction_processor=tx_processor,
         before_execute_hook=before_execute_hook,
     )
 

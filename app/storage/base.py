@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from app.domain.idempotency import StoredOutcome
+from app.domain.ledger import SessionLedger
+from app.domain.ledger_models import AccountState
 from app.domain.sequencer import ClockProtocol, RealMonotonicClock, SessionSequencer
 from app.schemas.events import RuleDefaultBlock, RulesetBlock, SessionConfigBlock
 
@@ -18,21 +20,10 @@ class RuleCompilerProtocol(Protocol):
 
 
 class PassthroughRuleCompiler:
-    """Phase 1-2 placeholder compiler before Phase 5 deterministic AST compiler is attached."""
+    """Phase 1-3 placeholder compiler before Phase 5 deterministic AST compiler is attached."""
 
     def compile_ruleset(self, ruleset: RulesetBlock) -> RulesetBlock:
         return ruleset
-
-
-@dataclass
-class AccountState:
-    """Per-session isolated state for a single Byte City Bank account (A-...)."""
-
-    account_id: str
-    customer_id: str
-    opening_balance: int
-    available_balance: int
-    is_frozen: bool = False
 
 
 @dataclass
@@ -44,7 +35,7 @@ class SessionState:
 
     session_id: str
     config: SessionConfigBlock
-    accounts: dict[str, AccountState]
+    ledger: SessionLedger
     fallback_default: RuleDefaultBlock
     active_raw_ruleset: RulesetBlock | None
     compiled_ruleset: Any | None = None
@@ -54,8 +45,13 @@ class SessionState:
     history: list[Any] = field(default_factory=list)
 
     @property
+    def accounts(self) -> dict[str, AccountState]:
+        """Direct view of the session ledger's per-account states."""
+        return self.ledger.accounts
+
+    @property
     def account_ids(self) -> frozenset[str]:
-        return frozenset(self.accounts.keys())
+        return frozenset(self.ledger.accounts.keys())
 
     @property
     def next_expected_seq(self) -> int:
@@ -99,16 +95,11 @@ class SessionState:
         initial_next_seq: int = 2,
         is_initialized: bool = True,
     ) -> "SessionState":
-        accounts = {
-            item.account_id: AccountState(
-                account_id=item.account_id,
-                customer_id=item.customer_id,
-                opening_balance=item.balance,
-                available_balance=item.balance,
-                is_frozen=False,
-            )
-            for item in config.accounts
-        }
+        ledger = SessionLedger.from_account_configs(
+            session_id=session_id,
+            hold_capacity_per_hour=config.hold_capacity_per_hour,
+            account_items=config.accounts,
+        )
         resolved_clock = clock if clock is not None else RealMonotonicClock()
         sequencer = SessionSequencer(
             session_id=session_id,
@@ -119,7 +110,7 @@ class SessionState:
         return cls(
             session_id=session_id,
             config=config,
-            accounts=accounts,
+            ledger=ledger,
             fallback_default=config.rules.default,
             active_raw_ruleset=active_raw_ruleset,
             compiled_ruleset=compiled_ruleset,

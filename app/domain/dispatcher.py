@@ -1,4 +1,4 @@
-"""Domain event dispatcher bridging validated events, SessionStore, and SessionSequencer."""
+"""Domain event dispatcher bridging validated events, SessionStore, SessionSequencer, and TransactionProcessor."""
 
 import copy
 import inspect
@@ -8,18 +8,24 @@ from app.domain.constants import (
     CANONICAL_ACK_RESPONSE,
     MONEY_IN_EVENT_TYPES,
     MONEY_OUT_EVENT_TYPES,
-    Decision,
     ErrorCode,
     EventType,
 )
 from app.domain.errors import CompilationFailedError, NightWatchError
 from app.domain.sequencer import ClockProtocol
+from app.domain.transaction_processor import RuleEvaluatorProtocol, TransactionProcessor
 from app.schemas.events import (
+    AnalystVerdictEvent,
     AnyEvent,
-    MoneyDecisionResponseModel,
+    BillPayEvent,
+    CardTxnEvent,
+    MfsCashoutEvent,
+    RemittanceInEvent,
     RulesUpdateEvent,
+    SalaryCreditEvent,
     SessionEndEvent,
     SessionStartEvent,
+    TransferEvent,
 )
 from app.storage.base import RuleCompilerProtocol, SessionState, SessionStore
 from app.validation.validator import validate_known_accounts
@@ -39,11 +45,18 @@ class SessionEventDispatcher:
         session_store: SessionStore,
         rule_compiler: RuleCompilerProtocol,
         clock: ClockProtocol,
+        transaction_processor: TransactionProcessor | None = None,
+        rule_evaluator: RuleEvaluatorProtocol | None = None,
         before_execute_hook: ExecutionHook | None = None,
     ) -> None:
         self._store = session_store
         self._compiler = rule_compiler
         self._clock = clock
+        self._tx_processor = (
+            transaction_processor
+            if transaction_processor is not None
+            else TransactionProcessor(rule_evaluator=rule_evaluator)
+        )
         self._before_execute_hook = before_execute_hook
 
     async def handle_event(self, event: AnyEvent) -> tuple[int, dict[str, Any]]:
@@ -146,30 +159,24 @@ class SessionEventDispatcher:
             session.ended = True
             return 200, copy.deepcopy(CANONICAL_ACK_RESPONSE)
 
-        # Phase 1-2 money-event placeholder response (atomic banking ledger & rule engine added in Phases 3-5).
-        if event.type in MONEY_IN_EVENT_TYPES or event.type in MONEY_OUT_EVENT_TYPES:
-            account_id = getattr(event, "account_id")
-            account = session.accounts[account_id]
-            response_body = _build_money_placeholder(event, account.available_balance)
-            session.history.append(event)
-            return 200, response_body
+        if isinstance(event, AnalystVerdictEvent):
+            return 200, self._tx_processor.process_analyst_verdict(session, event)
 
-        # Remaining 6 non-money ACK event types (LOGIN, SIM_SWAP, DEVICE_CHANGE,
-        # PASSWORD_RESET, BENEFICIARY_ADD, ANALYST_VERDICT).
+        if event.type in MONEY_IN_EVENT_TYPES or event.type in MONEY_OUT_EVENT_TYPES:
+            assert isinstance(
+                event,
+                (
+                    SalaryCreditEvent,
+                    RemittanceInEvent,
+                    TransferEvent,
+                    MfsCashoutEvent,
+                    CardTxnEvent,
+                    BillPayEvent,
+                ),
+            )
+            return 200, self._tx_processor.process_money_event(session, event)
+
+        # Remaining 5 non-money telemetry ACK event types (LOGIN, SIM_SWAP,
+        # DEVICE_CHANGE, PASSWORD_RESET, BENEFICIARY_ADD).
         session.history.append(event)
         return 200, copy.deepcopy(CANONICAL_ACK_RESPONSE)
-
-
-def _build_money_placeholder(event: AnyEvent, current_balance: int) -> dict[str, Any]:
-    """Wire-valid money response placeholder prior to Phase 3 ledger & Phase 5 rule engine."""
-    is_money_in = event.type in MONEY_IN_EVENT_TYPES
-    model = MoneyDecisionResponseModel(
-        decision=Decision.APPROVE,
-        reason_codes=["NONE"],
-        matched_rules=[],
-        actions=[],
-        balance_after=current_balance,
-        facts=None if is_money_in else {},
-        explanation=f"Schema-validated placeholder for {event.type.value}.",
-    )
-    return model.to_wire_dict()

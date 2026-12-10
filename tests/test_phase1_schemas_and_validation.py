@@ -371,7 +371,7 @@ def test_zero_avg_monthly_out_and_64bit_exceeding_integers_are_valid(
     transfer["amount"] = 10**20
     resp = client.post("/decide", json=transfer)
     assert resp.status_code == 200
-    assert resp.json()["balance_after"] == huge_balance
+    assert resp.json()["balance_after"] == huge_balance - 10**20
 
 
 def test_extra_unlisted_fields_ignored_and_stripped_from_canonical_payload(

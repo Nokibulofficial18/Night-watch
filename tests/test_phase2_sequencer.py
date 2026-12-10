@@ -881,9 +881,8 @@ def test_15_session_isolation_under_concurrent_traffic_and_stalled_gaps() -> Non
             # Simultaneously run 5 active sessions with out-of-order waves [4, 3, 2] without advancing clock!
             async def _run_active_session(sid: str, opening_balance: int) -> None:
                 await ac.post("/decide", json=make_session_start(sid, balance=opening_balance))
-                t4 = asyncio.create_task(
-                    ac.post("/decide", json=build_valid_event("TRANSFER", session_id=sid, seq=4))
-                )
+                transfer_ev = build_valid_event("TRANSFER", session_id=sid, seq=4)
+                t4 = asyncio.create_task(ac.post("/decide", json=transfer_ev))
                 t3 = asyncio.create_task(
                     ac.post("/decide", json=build_valid_event("SIM_SWAP", session_id=sid, seq=3))
                 )
@@ -891,7 +890,12 @@ def test_15_session_isolation_under_concurrent_traffic_and_stalled_gaps() -> Non
                 r2 = await ac.post("/decide", json=build_valid_event("LOGIN", session_id=sid, seq=2))
                 r3, r4 = await asyncio.gather(t3, t4)
                 assert (r2.status_code, r3.status_code, r4.status_code) == (200, 200, 200)
-                assert r4.json()["balance_after"] == opening_balance
+                expected_after = (
+                    opening_balance
+                    if opening_balance < transfer_ev["amount"]
+                    else opening_balance - transfer_ev["amount"]
+                )
+                assert r4.json()["balance_after"] == expected_after
 
             await asyncio.gather(
                 *(_run_active_session(f"S-active-{i}", 10_000 * (i + 1)) for i in range(5))
