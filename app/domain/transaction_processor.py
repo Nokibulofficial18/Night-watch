@@ -14,6 +14,7 @@ from app.domain.constants import (
 from app.domain.features import FactFeatureEngine
 from app.domain.ledger import MoneyInEvent, MoneyOutEvent, SessionLedger
 from app.domain.ledger_models import RuleEvaluationResult
+from app.rules.evaluator import AstRuleEvaluator
 from app.schemas.events import (
     AnalystVerdictEvent,
     BillPayEvent,
@@ -84,7 +85,7 @@ class TransactionProcessor:
 
     def __init__(self, rule_evaluator: RuleEvaluatorProtocol | None = None) -> None:
         self._rule_evaluator: RuleEvaluatorProtocol = (
-            rule_evaluator if rule_evaluator is not None else DefaultRuleEvaluatorStub()
+            rule_evaluator if rule_evaluator is not None else AstRuleEvaluator()
         )
 
     def process_money_event(

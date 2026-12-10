@@ -2,7 +2,7 @@
 
 > **Policy**: No requirement is marked `COMPLETE` unless implemented and verified by passing automated `pytest` test cases.
 >
-> **Latest Test Run**: `286 passed, 0 failed in 7.05s` (Python 3.14.2, `pytest` 9.2.0) — **Phases 1, 2, 3 & 4 Complete** (`184` Phase 1 + `21` Phase 2 + `14` Phase 3 + `67` Phase 4 tests).
+> **Latest Test Run**: `360 passed, 0 failed in 8.35s` (Python 3.14.2, `pytest` 9.2.0) — **Phases 1, 2, 3, 4 & 5 Complete** (`184` Phase 1 + `21` Phase 2 + `14` Phase 3 + `67` Phase 4 + `74` Phase 5 tests).
 
 ---
 
@@ -10,14 +10,14 @@
 
 1. **Stack & Runtime**: Python + FastAPI + Pydantic v2; single-process deployment; deterministic rule compiler with zero runtime LLM dependency; strict AST evaluator; explicit 49-feature catalog without template-generated names; strict integer monetary values (never `float` or `bool`).
 2. **Storage & Domain Layering**: In-memory per-session state (`InMemorySessionStore`) behind `SessionStore` (`app/storage/base.py`), HTTP routing decoupled from `SessionEventDispatcher`, `SessionSequencer`, `SessionLedger`, and `TransactionProcessor`.
-3. **Architectural Assumption A1 (Multiple Matching Rules with `stop=false`, Phase 5)**:
-   - *Unresolved in PDFs (provisional policy approved for Phase 5, isolated in one aggregation function)*:
+3. **Architectural Assumption A1 (Multiple Matching Rules with `stop=false`, Implemented in Phase 5)**:
+   - *Unresolved in PDFs (provisional policy isolated in `app/rules/aggregation.py::aggregate_matched_rules`)*:
      - Decision precedence: `DECLINE > HOLD > APPROVE`.
-     - `matched_rules`: all matched rule IDs in evaluation order.
+     - `matched_rules`: all matched rule IDs in evaluation order (`(priority ASC, id ASC)`).
      - `reason_codes`: non-`"NONE"` reason codes in first-seen evaluation order with duplicates removed (falling back to `["NONE"]` when no non-`"NONE"` code matched).
-     - Subordinate to any more specific official requirement (e.g., Step 5 `HOLD_CAPACITY_EXCEEDED` and Step 6 `FREEZE` rules).
-4. **Undefined Concepts vs. Invalid Grammar (A2, Phase 5)**:
-   - Valid `Rule Language §1.7` sentences referencing concepts/windows absent from the Keyword Table compile cleanly (`200 ACK`) to missing facts (omitted from `response.facts`).
+     - Subordinate to specific official pipeline rules (Step 5 `HOLD_CAPACITY_EXCEEDED` and Step 6 `FREEZE`).
+4. **Undefined Concepts vs. Invalid Grammar (A2, Implemented in Phase 5)**:
+   - Valid `Rule Language §1.7` sentences referencing concepts/windows absent from the Keyword Table compile cleanly (`200 ACK`) to `undefined.*` missing facts (`None` at runtime, omitted from `response.facts` per `Problem Statement §8.2` & `Rule Language §1.1, §1.6 item 5`).
    - Genuinely invalid grammar fails compilation (`422 COMPILATION_FAILED` on `SESSION_START` / `RULES_UPDATE`) and is never silently coerced into a valid rule.
 5. **Sequencing, Idempotency & Banking Ambiguities Recorded Explicitly**:
    - **A3 — Multi-Gap Deadline Semantics (Phase 2)**: Independent monotonic deadline (`first_observed_at + gap_timeout_ms`) tracked per missing slot so simultaneous multi-slot drops expire together in `1500 ms` (`< 8000 ms` HTTP timeout) while staggered newly created gaps retain independent `gap_timeout_ms` windows.
@@ -36,7 +36,7 @@
 
 | Req ID | Requirement Description | Source Ref | Status | Implementation Module(s) | Verifying Test Reference(s) |
 | :--- | :--- | :--- | :---: | :--- | :--- |
-| `REQ-P1-01` | Project layout, `pyproject.toml`, `pytest` configuration | Arch §1.2 | `COMPLETE` | `pyproject.toml`, `requirements.txt`, `app/` | Full suite discovery (`286` tests collected) |
+| `REQ-P1-01` | Project layout, `pyproject.toml`, `pytest` configuration | Arch §1.2 | `COMPLETE` | `pyproject.toml`, `requirements.txt`, `app/` | Full suite discovery (`360` tests collected) |
 | `REQ-P1-02` | `GET /health` returns HTTP `200` `{"status": "ok"}` | PS §5, §12 | `COMPLETE` | `app/api/routes.py`, `app/main.py` | `tests/test_phase1_health_and_errors.py::test_health_endpoint_returns_exact_ok` |
 | `REQ-P1-03` | Raw JSON parsing on `POST /decide`; reject broken JSON, non-UTF8, non-object roots, and `NaN`/`Infinity` with `400 MALFORMED_JSON` (never FastAPI default `422`) | PS §5.1, §8.4 | `COMPLETE` | `app/validation/validator.py`, `app/main.py` | `tests/test_phase1_health_and_errors.py::test_raw_json_malformed_or_non_object_returns_400_never_422` |
 | `REQ-P1-04` | All 15 official event schemas & nested blocks (`customer`, `counterparty`, `beneficiary`, `merchant`, `config`, `rules`) | PS §7.1–§7.7, RL §1.1 | `COMPLETE` | `app/domain/constants.py`, `app/schemas/events.py` | `tests/test_phase1_schemas_and_validation.py::test_all_15_event_types_registered_and_modeled`, `test_all_15_valid_events_accepted_over_http` |
@@ -92,9 +92,22 @@
 
 ---
 
-### Phases 5–6 — Upcoming Implementation Backlog (`PENDING`)
+### Phase 5 — Complete Deterministic Natural-Language Rule Engine (`COMPLETE`)
+
+| Req ID | Requirement Description | Source Ref | Status | Implementation Module(s) | Verifying Test Reference(s) |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `REQ-P5-01` | Complete documented deterministic §1.7 grammar compiler (zero LLM/external dependency, zero `eval`/`exec`): all sentence layouts, all 12 outcome words, all boolean groupings (`all`, `any`, `not`, empty groups, parentheses, correlatives, colon headers), all 117 Keyword Table entries (`12` event types + `36` `event.*` + `8` built-in facts + `49` `f.*` features + `12` outcome words), and SHA-256 content-hash AST caching | RL §1.1–§1.3, §1.7, §2 pp. 9–15 | `COMPLETE` | `app/rules/lexer.py`, `app/rules/parser.py`, `app/rules/resolver.py`, `app/rules/ast_nodes.py`, `app/rules/models.py`, `app/rules/compiler.py`, `docs/rule-grammar-matrix.md` | `tests/test_phase5_rule_compiler.py::test_compiler_and_evaluator_never_call_eval_or_exec`, `test_night_0_r1_and_r2_compile_to_exact_published_asts`, `test_all_sentence_layouts_and_all_12_outcome_words`, `test_boolean_groups_empty_groups_negation_parentheses_and_5_level_nesting`, `test_all_12_event_types_and_published_enums_compile_from_plain_words`, `test_all_36_official_event_fields_compile_from_spoken_english`, `test_all_8_official_builtin_facts_compile_from_spoken_english`, `test_all_49_official_historical_features_compile_from_spoken_english`, `test_zz_grammar_coverage_gate_verifies_every_documented_construction_tested` |
+| `REQ-P5-02` | Strict AST evaluator and all 10 official operators (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains_any`, `is_missing`) with strict JSON scalar typing (`bool != int != str`), Unicode NFC + `.lower()` normalization in `contains_any`, and exact missing-fact propagation (`false` on all except `is_missing`, inverted by `not`) | RL §1.3, §1.4 | `COMPLETE` | `app/rules/evaluator.py`, `app/rules/ast_nodes.py` | `tests/test_phase5_rule_compiler.py::test_all_10_operators_and_literal_representations_compile_accurately`, `tests/test_phase5_rule_evaluator.py::test_all_10_official_operators_registered`, `test_operator_eq_strict_types_null_empty_zero_and_booleans`, `test_operator_neq_strict_types_and_missing_returns_false`, `test_operators_gt_gte_lt_lte_boundaries_bigints_and_bool_rejection`, `test_operators_in_and_not_in_strict_types_empty_arrays_and_missing`, `test_operator_contains_any_unicode_nfc_case_empty_string_and_type_checks`, `test_operator_is_missing_distinguishes_null_from_empty_zero_and_false`, `test_not_condition_inverts_missing_and_type_mismatch_false_into_true` |
+| `REQ-P5-03` | Fact & feature resolution with missing-value semantics, `response.facts` static enabled-rule scope (A5), and strict separation between valid undefined concepts/windows (`200 ACK`, missing fact) and invalid grammar (`422 COMPILATION_FAILED`) (A2) | PS §8.2, §8.4; RL §1.1, §1.5, §1.6, §1.8 | `COMPLETE` | `app/rules/resolver.py`, `app/rules/lexer.py`, `app/rules/parser.py`, `app/rules/evaluator.py`, `app/domain/features.py` | `tests/test_phase5_rule_compiler.py::test_valid_undefined_concepts_and_windows_compile_to_missing_facts`, `test_adversarial_invalid_grammar_raises_compilation_failed_never_coerced`, `tests/test_phase5_rule_evaluator.py::test_priority_codepoint_tiebreak_disabled_skip_and_stop_short_circuit` |
+| `REQ-P5-04` | Rule ordering `(priority ASC, id ASC)`, `enabled: false` skipping, `stop: true` short-circuiting, `freeze: true` on `DECLINE`, empty-ruleset `default` fallback, and isolated multi-match aggregation (`aggregate_matched_rules`, Assumption A1) | PS §8.2, §10.2; RL §1.2 | `COMPLETE` | `app/rules/models.py`, `app/rules/evaluator.py`, `app/rules/aggregation.py` | `tests/test_phase5_rule_evaluator.py::test_priority_codepoint_tiebreak_disabled_skip_and_stop_short_circuit`, `test_multi_match_reason_deduplication_none_stripping_and_empty_ruleset_default`, `test_pipeline_integration_freeze_hold_capacity_and_money_in_non_money_bypass` |
+| `REQ-P5-05` | Dynamic `RULES_UPDATE` compilation and atomic ruleset replacement: preserves ledger/history state, evaluates pre-update events retroactively, preserves previous active ruleset on `422` failure, honors OOO sequence order and idempotent replay | PS §6, §7.3, §8.4, §9; RL §1.6, §1.8 | `COMPLETE` | `app/domain/dispatcher.py`, `app/rules/compiler.py` | `tests/test_phase5_ruleset_updates.py::test_dynamic_rules_update_success_and_atomic_preservation_on_422_failure`, `test_ooo_buffered_transaction_uses_updated_ruleset_and_concurrent_sessions_stay_isolated` |
+| `REQ-P5-06` | `SESSION_START` compilation and exact `422 COMPILATION_FAILED` error contract: consumes `seq=1`, replays `422` on duplicate, keeps session initialized with fallback `default` (`no rules`), while `400` invalid `SESSION_START` leaves no partial session | PS §5.1, §8.4; RL §1.8 | `COMPLETE` | `app/domain/dispatcher.py`, `app/storage/memory.py`, `app/rules/evaluator.py` | `tests/test_phase5_ruleset_updates.py::test_session_start_422_compilation_failure_contract_and_fallback_default` |
+| `REQ-P5-07` | Full production integration of `DeterministicRuleCompiler` and `AstRuleEvaluator` with the 7-step `TransactionProcessor` pipeline (money-in & non-money bypass, Step 2/3 bypass, Step 5 `HOLD_CAPACITY_EXCEEDED`, Step 6 `FREEZE`, and unmocked Night 0 replay) | PS §8.1–§8.3, §10.2–§10.5, §14 | `COMPLETE` | `app/main.py`, `app/domain/transaction_processor.py`, `app/rules/evaluator.py` | `tests/test_phase5_ruleset_updates.py::test_full_night_0_json_end_to_end_with_real_deterministic_compiler_and_evaluator`, `tests/test_phase5_rule_evaluator.py::test_pipeline_integration_freeze_hold_capacity_and_money_in_non_money_bypass` |
+
+---
+
+### Phase 6 — Upcoming Implementation Backlog (`PENDING`)
 
 | Phase | Req ID Range | Scope Summary | Status |
 | :--- | :--- | :--- | :---: |
-| **Phase 5** | `REQ-P5-01` .. `REQ-P5-07` | Deterministic §1.7 rule-language compiler (zero LLM dependency), strict AST evaluator, all 10 operators (`bool != int`, NFC lowercase `contains_any`, missing-fact propagation), `(priority, id)` ordering, `stop`/`freeze`/provisional multi-match policy (A1), `RULES_UPDATE` live swaps, undefined-concept missing-fact binding vs invalid-grammar `422` (A2). | `PENDING` |
 | **Phase 6** | `REQ-P6-01` .. `REQ-P6-04` | Full Night 0 (`P-03`) wave-accurate integration suite, exhaustive edge-case & 30-request rush-hour concurrency tests, deployment readiness & final verification before deployment. | `PENDING` |

@@ -11,7 +11,9 @@ from app.domain.errors import NightWatchError
 from app.domain.features import FactFeatureEngine
 from app.domain.sequencer import ClockProtocol, RealMonotonicClock
 from app.domain.transaction_processor import RuleEvaluatorProtocol, TransactionProcessor
-from app.storage.base import PassthroughRuleCompiler, RuleCompilerProtocol, SessionStore
+from app.rules.compiler import DeterministicRuleCompiler
+from app.rules.evaluator import AstRuleEvaluator
+from app.storage.base import RuleCompilerProtocol, SessionStore
 from app.storage.memory import InMemorySessionStore
 
 
@@ -26,7 +28,7 @@ def create_app(
     """Create a configured Night Watch FastAPI instance with isolated dependencies."""
     application = FastAPI(
         title="Night Watch",
-        version="0.4.0",
+        version="0.5.0",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -34,14 +36,20 @@ def create_app(
 
     resolved_store = session_store if session_store is not None else InMemorySessionStore()
     resolved_compiler = (
-        rule_compiler if rule_compiler is not None else PassthroughRuleCompiler()
+        rule_compiler if rule_compiler is not None else DeterministicRuleCompiler()
     )
     resolved_clock = clock if clock is not None else RealMonotonicClock()
     feature_engine = FactFeatureEngine()
-    tx_processor = TransactionProcessor(rule_evaluator=rule_evaluator)
+    resolved_evaluator = (
+        rule_evaluator
+        if rule_evaluator is not None
+        else AstRuleEvaluator(feature_engine=feature_engine)
+    )
+    tx_processor = TransactionProcessor(rule_evaluator=resolved_evaluator)
 
     application.state.session_store = resolved_store
     application.state.rule_compiler = resolved_compiler
+    application.state.rule_evaluator = resolved_evaluator
     application.state.clock = resolved_clock
     application.state.feature_engine = feature_engine
     application.state.transaction_processor = tx_processor
