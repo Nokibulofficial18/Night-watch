@@ -1,7 +1,10 @@
 """FastAPI application factory and global exception contract for Night Watch."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 import logging
 import os
+import sys
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -23,8 +26,27 @@ APP_VERSION = "1.0.0"
 
 logger = logging.getLogger("night_watch")
 _configured_level = os.getenv("LOG_LEVEL", "INFO").upper()
-if hasattr(logging, _configured_level):
-    logger.setLevel(getattr(logging, _configured_level))
+logger.setLevel(getattr(logging, _configured_level, logging.INFO))
+if not logger.handlers:
+    _stream_handler = logging.StreamHandler(sys.stdout)
+    _stream_handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
+    )
+    logger.addHandler(_stream_handler)
+logger.propagate = False
+
+
+@asynccontextmanager
+async def _lifespan(_application: FastAPI) -> AsyncIterator[None]:
+    """Emit non-sensitive startup and shutdown lifecycle markers to stdout logs."""
+    bound_port = os.getenv("PORT", "local")
+    logger.info(
+        "Night Watch v%s starting (storage=in-memory, workers=1, port=%s)",
+        APP_VERSION,
+        bound_port,
+    )
+    yield
+    logger.info("Night Watch v%s shutting down", APP_VERSION)
 
 
 def create_app(
@@ -42,6 +64,7 @@ def create_app(
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=_lifespan,
     )
 
     resolved_store = session_store if session_store is not None else InMemorySessionStore()
@@ -76,9 +99,9 @@ def create_app(
         _request: Request, exc: NightWatchError
     ) -> JSONResponse:
         if exc.status_code == 422:
-            logger.warning("Rule compilation failed (422): %s", exc.detail)
+            logger.warning("Rule compilation failed (422 COMPILATION_FAILED): %s", exc.detail)
         else:
-            logger.debug("Client/domain error (%s %s): %s", exc.status_code, exc.error_code.value, exc.detail)
+            logger.debug("Request rejected (%s %s)", exc.status_code, exc.error_code.value)
         return JSONResponse(status_code=exc.status_code, content=exc.to_body())
 
     @application.exception_handler(RequestValidationError)
@@ -91,10 +114,16 @@ def create_app(
 
     @application.exception_handler(Exception)
     async def handle_unexpected_server_error(
-        _request: Request, exc: Exception
+        request: Request, exc: Exception
     ) -> JSONResponse:
         # Guarantee JSON body even on unexpected runtime errors (Problem Statement §5.1).
-        logger.exception("Unhandled exception while processing request: %s", exc)
+        # Never log request bodies, headers, credentials, or sensitive banking fields.
+        logger.exception(
+            "Unhandled exception on %s %s (%s)",
+            request.method,
+            request.url.path,
+            type(exc).__name__,
+        )
         return JSONResponse(status_code=500, content={"error": "INTERNAL_ERROR"})
 
     application.include_router(router)

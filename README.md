@@ -32,12 +32,15 @@ Night Watch is a deterministic, single-process asynchronous HTTP rule-engine ser
 ```bash
 python -m venv .venv
 
-# Windows PowerShell
+# Windows PowerShell (includes pytest & httpx for local testing)
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 
-# Linux / macOS
+# Linux / macOS (includes pytest & httpx for local testing)
 source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+# Production runtime only (FastAPI, Pydantic, Uvicorn)
 pip install -r requirements.txt
 ```
 
@@ -88,7 +91,7 @@ curl -i https://<YOUR_PUBLIC_HTTPS_BASE_URL>/health
 # Expected: HTTP/2 200  {"status":"ok"}
 ```
 
-See [docs/deployment-checklist.md](docs/deployment-checklist.md) for the complete pre-submission and 48-hour reliability checklist.
+See [docs/railway-deployment.md](docs/railway-deployment.md), [docs/railway-deployment-checklist.md](docs/railway-deployment-checklist.md), and [docs/deployment-checklist.md](docs/deployment-checklist.md) for complete Railway configuration and 48-hour reliability checklists.
 
 ---
 
@@ -100,7 +103,9 @@ See [docs/deployment-checklist.md](docs/deployment-checklist.md) for the complet
 - [docs/feature-catalog.md](docs/feature-catalog.md) — Traceability for all 8 built-in facts and 49 `f.*` features.
 - [docs/rule-grammar-matrix.md](docs/rule-grammar-matrix.md) — Grammar construction, operator, and keyword parser matrix.
 - [docs/test-plan.md](docs/test-plan.md) & [docs/phase6-test-report.md](docs/phase6-test-report.md) — Test plan and final Phase 6 verification report.
-- [docs/deployment-checklist.md](docs/deployment-checklist.md) — Production deployment and 48-hour uptime checklist.
+- [docs/deployment-checklist.md](docs/deployment-checklist.md) — General production deployment and 48-hour uptime checklist.
+- [docs/railway-deployment.md](docs/railway-deployment.md) — Railway production deployment guide (single-worker, single-replica, `/health`, domain, freeze controls, and in-memory state caveats).
+- [docs/railway-deployment-checklist.md](docs/railway-deployment-checklist.md) — Concise step-by-step Railway pre-flight, deployment, verification, and 48-hour availability checklist.
 - [docs/implementation-status.md](docs/implementation-status.md) — End-to-end requirement traceability matrix (`REQ-P1` – `REQ-P6`).
 
 ---
