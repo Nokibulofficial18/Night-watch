@@ -2,10 +2,11 @@
 
 from abc import ABC, abstractmethod
 import asyncio
-import copy
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from app.domain.idempotency import StoredOutcome
+from app.domain.sequencer import ClockProtocol, RealMonotonicClock, SessionSequencer
 from app.schemas.events import RuleDefaultBlock, RulesetBlock, SessionConfigBlock
 
 
@@ -17,7 +18,7 @@ class RuleCompilerProtocol(Protocol):
 
 
 class PassthroughRuleCompiler:
-    """Phase 1 placeholder compiler before Phase 5 deterministic AST compiler is attached."""
+    """Phase 1-2 placeholder compiler before Phase 5 deterministic AST compiler is attached."""
 
     def compile_ruleset(self, ruleset: RulesetBlock) -> RulesetBlock:
         return ruleset
@@ -34,16 +35,6 @@ class AccountState:
     is_frozen: bool = False
 
 
-@dataclass(frozen=True)
-class StoredOutcome:
-    """Immutable record of an already-processed seq for idempotent duplicate replay."""
-
-    seq: int
-    canonical_fingerprint: str
-    status_code: int
-    body: dict[str, Any]
-
-
 @dataclass
 class SessionState:
     """
@@ -57,14 +48,26 @@ class SessionState:
     fallback_default: RuleDefaultBlock
     active_raw_ruleset: RulesetBlock | None
     compiled_ruleset: Any | None = None
-    next_expected_seq: int = 2
+    sequencer: SessionSequencer = field(default_factory=lambda: SessionSequencer(session_id=""))
     ended: bool = False
-    stored_outcomes: dict[int, StoredOutcome] = field(default_factory=dict)
+    is_initialized: bool = True
     history: list[Any] = field(default_factory=list)
 
     @property
     def account_ids(self) -> frozenset[str]:
         return frozenset(self.accounts.keys())
+
+    @property
+    def next_expected_seq(self) -> int:
+        return self.sequencer.next_expected_seq
+
+    @next_expected_seq.setter
+    def next_expected_seq(self, value: int) -> None:
+        self.sequencer.next_expected_seq = value
+
+    @property
+    def stored_outcomes(self) -> dict[int, StoredOutcome]:
+        return self.sequencer.idempotency.completed
 
     def record_outcome(
         self,
@@ -73,16 +76,15 @@ class SessionState:
         status_code: int,
         body: dict[str, Any],
     ) -> StoredOutcome:
-        """Store an immutable deep copy of a seq response."""
-        outcome = StoredOutcome(
+        """Store an immutable deep copy of a seq response and advance next_expected_seq."""
+        outcome = self.sequencer.idempotency.record(
             seq=seq,
             canonical_fingerprint=canonical_fingerprint,
             status_code=status_code,
-            body=copy.deepcopy(body),
+            body=body,
         )
-        self.stored_outcomes[seq] = outcome
-        if seq >= self.next_expected_seq:
-            self.next_expected_seq = seq + 1
+        if seq >= self.sequencer.next_expected_seq:
+            self.sequencer.next_expected_seq = seq + 1
         return outcome
 
     @classmethod
@@ -93,6 +95,9 @@ class SessionState:
         *,
         active_raw_ruleset: RulesetBlock | None,
         compiled_ruleset: Any | None,
+        clock: ClockProtocol | None = None,
+        initial_next_seq: int = 2,
+        is_initialized: bool = True,
     ) -> "SessionState":
         accounts = {
             item.account_id: AccountState(
@@ -104,6 +109,13 @@ class SessionState:
             )
             for item in config.accounts
         }
+        resolved_clock = clock if clock is not None else RealMonotonicClock()
+        sequencer = SessionSequencer(
+            session_id=session_id,
+            gap_timeout_ms=config.gap_timeout_ms,
+            clock=resolved_clock,
+            next_expected_seq=initial_next_seq,
+        )
         return cls(
             session_id=session_id,
             config=config,
@@ -111,6 +123,8 @@ class SessionState:
             fallback_default=config.rules.default,
             active_raw_ruleset=active_raw_ruleset,
             compiled_ruleset=compiled_ruleset,
+            sequencer=sequencer,
+            is_initialized=is_initialized,
         )
 
 
@@ -123,7 +137,28 @@ class SessionStore(ABC):
 
     @abstractmethod
     async def get_session(self, session_id: str) -> SessionState | None:
-        """Fetch existing SessionState for session_id, or None if not started."""
+        """Fetch existing initialized SessionState for session_id, or None if not started."""
+
+    @abstractmethod
+    async def get_or_create_bootstrap_session(
+        self,
+        session_id: str,
+        config: SessionConfigBlock,
+        *,
+        clock: ClockProtocol,
+    ) -> SessionState:
+        """
+        Atomically return an existing session (initialized or currently bootstrapping seq=1)
+        or register a new bootstrapping SessionState at next_expected_seq=1.
+        """
+
+    @abstractmethod
+    async def discard_uninitialized_session(
+        self,
+        session_id: str,
+        session: SessionState,
+    ) -> None:
+        """Clean up a bootstrapping session if seq=1 failed unexpectedly or was cancelled."""
 
     @abstractmethod
     async def save_session(self, session: SessionState) -> None:
@@ -135,8 +170,18 @@ class SessionStore(ABC):
 
     @abstractmethod
     async def list_session_ids(self) -> list[str]:
-        """List active session IDs currently stored."""
+        """List active initialized session IDs currently stored."""
 
     @abstractmethod
     async def clear(self) -> None:
         """Reset all stored sessions (primarily for testing)."""
+
+
+__all__ = [
+    "AccountState",
+    "PassthroughRuleCompiler",
+    "RuleCompilerProtocol",
+    "SessionState",
+    "SessionStore",
+    "StoredOutcome",
+]
