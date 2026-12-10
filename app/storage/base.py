@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from app.domain.history import SessionHistory
 from app.domain.idempotency import StoredOutcome
 from app.domain.ledger import SessionLedger
 from app.domain.ledger_models import AccountState
@@ -42,7 +43,7 @@ class SessionState:
     sequencer: SessionSequencer = field(default_factory=lambda: SessionSequencer(session_id=""))
     ended: bool = False
     is_initialized: bool = True
-    history: list[Any] = field(default_factory=list)
+    history: SessionHistory = field(default_factory=SessionHistory)
 
     @property
     def accounts(self) -> dict[str, AccountState]:
@@ -116,6 +117,7 @@ class SessionState:
             compiled_ruleset=compiled_ruleset,
             sequencer=sequencer,
             is_initialized=is_initialized,
+            history=SessionHistory(session_id=session_id),
         )
 
 
@@ -172,6 +174,7 @@ __all__ = [
     "AccountState",
     "PassthroughRuleCompiler",
     "RuleCompilerProtocol",
+    "SessionHistory",
     "SessionState",
     "SessionStore",
     "StoredOutcome",

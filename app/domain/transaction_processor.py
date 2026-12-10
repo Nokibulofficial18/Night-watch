@@ -1,6 +1,7 @@
 """Official 7-step banking decision pipeline and analyst verdict processor (§10.2 - §10.5)."""
 
 import copy
+import json
 from typing import Any, Protocol
 
 from app.domain.constants import (
@@ -10,6 +11,7 @@ from app.domain.constants import (
     RuleDecision,
     SystemReasonCode,
 )
+from app.domain.features import FactFeatureEngine
 from app.domain.ledger import MoneyInEvent, MoneyOutEvent, SessionLedger
 from app.domain.ledger_models import RuleEvaluationResult
 from app.schemas.events import (
@@ -43,26 +45,34 @@ class RuleEvaluatorProtocol(Protocol):
 
 class DefaultRuleEvaluatorStub:
     """
-    Phase 3 deterministic rule evaluator using the active ruleset's default outcome
-    (or session fallback_default after a 422 failed SESSION_START, per Rule Language §1.8).
+    Deterministic default rule evaluator using the active ruleset's default outcome
+    (or session fallback_default after a 422 failed SESSION_START, per Rule Language §1.8),
+    while computing all required response.facts via FactFeatureEngine when active rules
+    expose referenced_facts.
     """
+
+    def __init__(self, feature_engine: FactFeatureEngine | None = None) -> None:
+        self._feature_engine = (
+            feature_engine if feature_engine is not None else FactFeatureEngine()
+        )
 
     def evaluate(
         self,
         session: SessionState,
-        _event: MoneyOutEvent,
+        event: MoneyOutEvent,
     ) -> RuleEvaluationResult:
         default_block = (
             session.active_raw_ruleset.default
             if session.active_raw_ruleset is not None
             else session.fallback_default
         )
+        facts = self._feature_engine.compute_active_ruleset_response_facts(session, event)
         return RuleEvaluationResult(
             decision=default_block.decision,
             reason_codes=[default_block.reason.value],
             matched_rules=[],
             any_matched_decline_freeze=False,
-            facts={},
+            facts=facts,
         )
 
 
@@ -248,6 +258,8 @@ def _format_rule_explanation(
     rules_part = ", ".join(matched_rules) if matched_rules else "default"
     reasons_part = ", ".join(reason_codes)
     if facts:
-        facts_part = ", ".join(f"{k}={v}" for k, v in facts.items())
+        facts_part = ", ".join(
+            f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in facts.items()
+        )
         return f"{decision.value} by {rules_part} ({reasons_part}); facts: {facts_part}."
     return f"{decision.value} by {rules_part} ({reasons_part})."
