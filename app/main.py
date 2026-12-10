@@ -1,5 +1,8 @@
 """FastAPI application factory and global exception contract for Night Watch."""
 
+import logging
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -16,6 +19,13 @@ from app.rules.evaluator import AstRuleEvaluator
 from app.storage.base import RuleCompilerProtocol, SessionStore
 from app.storage.memory import InMemorySessionStore
 
+APP_VERSION = "1.0.0"
+
+logger = logging.getLogger("night_watch")
+_configured_level = os.getenv("LOG_LEVEL", "INFO").upper()
+if hasattr(logging, _configured_level):
+    logger.setLevel(getattr(logging, _configured_level))
+
 
 def create_app(
     *,
@@ -28,7 +38,7 @@ def create_app(
     """Create a configured Night Watch FastAPI instance with isolated dependencies."""
     application = FastAPI(
         title="Night Watch",
-        version="0.5.0",
+        version=APP_VERSION,
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -65,6 +75,10 @@ def create_app(
     async def handle_night_watch_error(
         _request: Request, exc: NightWatchError
     ) -> JSONResponse:
+        if exc.status_code == 422:
+            logger.warning("Rule compilation failed (422): %s", exc.detail)
+        else:
+            logger.debug("Client/domain error (%s %s): %s", exc.status_code, exc.error_code.value, exc.detail)
         return JSONResponse(status_code=exc.status_code, content=exc.to_body())
 
     @application.exception_handler(RequestValidationError)
@@ -74,6 +88,14 @@ def create_app(
         # Safety net: never allow FastAPI's built-in HTTP 422 validation error to escape.
         fallback = NightWatchError(ErrorCode.INVALID_FIELD)
         return JSONResponse(status_code=fallback.status_code, content=fallback.to_body())
+
+    @application.exception_handler(Exception)
+    async def handle_unexpected_server_error(
+        _request: Request, exc: Exception
+    ) -> JSONResponse:
+        # Guarantee JSON body even on unexpected runtime errors (Problem Statement §5.1).
+        logger.exception("Unhandled exception while processing request: %s", exc)
+        return JSONResponse(status_code=500, content={"error": "INTERNAL_ERROR"})
 
     application.include_router(router)
     return application

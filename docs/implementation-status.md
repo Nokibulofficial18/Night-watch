@@ -2,7 +2,7 @@
 
 > **Policy**: No requirement is marked `COMPLETE` unless implemented and verified by passing automated `pytest` test cases.
 >
-> **Latest Test Run**: `360 passed, 0 failed in 8.35s` (Python 3.14.2, `pytest` 9.2.0) — **Phases 1, 2, 3, 4 & 5 Complete** (`184` Phase 1 + `21` Phase 2 + `14` Phase 3 + `67` Phase 4 + `74` Phase 5 tests).
+> **Latest Test Run**: `380 passed, 0 failed, 0 skipped in 8.07s` (Python 3.14.2, `pytest` 9.2.0) — **All Phases 1–6 Complete** (`184` Phase 1 + `21` Phase 2 + `14` Phase 3 + `67` Phase 4 + `74` Phase 5 + `20` Phase 6 tests).
 
 ---
 
@@ -36,7 +36,7 @@
 
 | Req ID | Requirement Description | Source Ref | Status | Implementation Module(s) | Verifying Test Reference(s) |
 | :--- | :--- | :--- | :---: | :--- | :--- |
-| `REQ-P1-01` | Project layout, `pyproject.toml`, `pytest` configuration | Arch §1.2 | `COMPLETE` | `pyproject.toml`, `requirements.txt`, `app/` | Full suite discovery (`360` tests collected) |
+| `REQ-P1-01` | Project layout, `pyproject.toml`, `pytest` configuration | Arch §1.2 | `COMPLETE` | `pyproject.toml`, `requirements.txt`, `app/` | Full suite discovery (`380` tests collected) |
 | `REQ-P1-02` | `GET /health` returns HTTP `200` `{"status": "ok"}` | PS §5, §12 | `COMPLETE` | `app/api/routes.py`, `app/main.py` | `tests/test_phase1_health_and_errors.py::test_health_endpoint_returns_exact_ok` |
 | `REQ-P1-03` | Raw JSON parsing on `POST /decide`; reject broken JSON, non-UTF8, non-object roots, and `NaN`/`Infinity` with `400 MALFORMED_JSON` (never FastAPI default `422`) | PS §5.1, §8.4 | `COMPLETE` | `app/validation/validator.py`, `app/main.py` | `tests/test_phase1_health_and_errors.py::test_raw_json_malformed_or_non_object_returns_400_never_422` |
 | `REQ-P1-04` | All 15 official event schemas & nested blocks (`customer`, `counterparty`, `beneficiary`, `merchant`, `config`, `rules`) | PS §7.1–§7.7, RL §1.1 | `COMPLETE` | `app/domain/constants.py`, `app/schemas/events.py` | `tests/test_phase1_schemas_and_validation.py::test_all_15_event_types_registered_and_modeled`, `test_all_15_valid_events_accepted_over_http` |
@@ -106,8 +106,11 @@
 
 ---
 
-### Phase 6 — Upcoming Implementation Backlog (`PENDING`)
+### Phase 6 — Final Integration, Stress Testing & Deployment Readiness (`COMPLETE`)
 
-| Phase | Req ID Range | Scope Summary | Status |
-| :--- | :--- | :--- | :---: |
-| **Phase 6** | `REQ-P6-01` .. `REQ-P6-04` | Full Night 0 (`P-03`) wave-accurate integration suite, exhaustive edge-case & 30-request rush-hour concurrency tests, deployment readiness & final verification before deployment. | `PENDING` |
+| Req ID | Requirement Description | Source Ref | Status | Implementation Module(s) | Verifying Test Reference(s) |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| `REQ-P6-01` | Full Night 0 (`P-03`, session `S-014`) wave-accurate integration suite reproducing official `[1, 2, 4, 3, 5, 6, 7]` delivery waves, buffering/gap behavior, idempotent replay, ruleset swap, facts, ledger/hold/Taka-saved invariants, and final session state | PS §6, §8, §10, §11.1, §14; RL §1.7 | `COMPLETE` | `tests/test_phase6_night0_replay.py` | `tests/test_phase6_night0_replay.py::test_night0_wave_accurate_full_lifecycle_state_facts_ledger_and_idempotency`, `test_night0_dropped_seq3_gap_timeout_and_analyst_verdict_continuations` |
+| `REQ-P6-02` | Exhaustive end-to-end edge-case suite: malformed JSON variants, injected extra-field join-key isolation, memo prompt-injection safety, `>64-bit` exact balance bounds, Dhaka midnight boundaries, `1s` window & `mins_since_*` boundaries, undefined concepts, `memo` omitted vs `null` fingerprinting, `0` gap/hold capacity, 7-slot simultaneous drop wave, and frozen `INTERNAL` verdict matrix | PS §7, §8, §10; RL §1.1–§1.8, §2 | `COMPLETE` | `tests/test_phase6_edge_cases.py` | `tests/test_phase6_edge_cases.py::test_edge_malformed_json_variants_always_return_400_malformed_json`, `test_edge_session_start_config_boundaries_and_duplicate_seq1_violations`, `test_edge_injected_extra_fields_cannot_spoof_join_keys_or_builtin_facts_and_memo_is_data_only`, `test_edge_large_64bit_amounts_exact_balance_boundary_and_dhaka_midnight`, `test_edge_window_1s_boundaries_undefined_concepts_and_memo_null_vs_omitted_conflict`, `test_edge_zero_gap_timeout_and_7_slot_simultaneous_drop_wave`, `test_edge_zero_hold_capacity_default_decline_and_frozen_internal_verdict_interactions` |
+| `REQ-P6-03` | Deterministic 30-request rush-hour concurrency suite covering sequential bursts, 30 identical in-flight duplicates, 30 conflicting payloads, mixed OOO + gap expiration, 6 concurrent sessions sharing identical account IDs, overdraft + hold-capacity race protection, and mid-burst `RULES_UPDATE` | PS §3, §6, §6.2, §10, §11, §12 | `COMPLETE` | `tests/test_phase6_concurrency.py` | `tests/test_phase6_concurrency.py::test_concurrency_01_thirty_simultaneous_sequential_events_preserve_exact_order` .. `test_concurrency_07_thirty_concurrent_requests_around_mid_burst_rules_update` |
+| `REQ-P6-04` | Deployment readiness & repository audit: production `app.main:app` ASGI entrypoint, disabled debug OpenAPI/Swagger routes, version/dependency alignment (`1.0.0`), structured logging & JSON exception safety net, zero secrets, zero external LLM dependencies, `README.md` with `--workers 1` & AI Assistant Disclosure, `docs/deployment-checklist.md`, and `docs/phase6-test-report.md` | PS §4, §5, §12, §13; Arch §7 | `COMPLETE` | `app/main.py`, `pyproject.toml`, `README.md`, `docs/deployment-checklist.md`, `docs/phase6-test-report.md` | `tests/test_phase6_edge_cases.py::test_deployment_readiness_asgi_entrypoint_debug_lockdown_and_manifest_consistency` |

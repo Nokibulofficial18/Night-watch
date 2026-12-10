@@ -1,6 +1,6 @@
 [project]
 name = "night-watch"
-version = "0.1.0"
+version = "1.0.0"
 description = "Night Watch real-time banking fraud rule engine (RUET CSE FEST 2K27 BYTE CITY AI Hackathon)"
 requires-python = ">=3.11"
 dependencies = [
