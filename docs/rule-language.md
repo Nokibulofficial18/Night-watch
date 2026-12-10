@@ -366,16 +366,16 @@ When a valid, new money-out event reaches Step 4 of the decision pipeline:
      - `decision = rule.then.decision`
      - `reason_codes = [rule.then.reason]`
      - `freeze_triggered = (decision == "DECLINE" and rule.then.freeze)`
-   - **If 2+ rules matched (`stop: false` on earlier match[es])** *(see Identified Ambiguity Note below)*:
+   - **If 2+ rules matched (`stop: false` on earlier match[es])** *(Authoritative Organizer Clarifications 1 & 2)*:
      - `matched_rules`: all matched rule IDs in evaluation order (explicit in Problem Statement §8.2).
-     - `decision` *(recommended resolution of PDF ambiguity)*: severity precedence `DECLINE > HOLD > APPROVE`.
-     - `reason_codes` *(recommended resolution of PDF ambiguity)*: ordered unique non-`"NONE"` `then.reason` codes from matched rules in evaluation order, falling back to `["NONE"]` if all matched rules had `"NONE"`.
+     - `decision` *(Organizer Clarification 1)*: severity precedence `DECLINE > HOLD > APPROVE`.
+     - `reason_codes` *(Organizer Clarification 2)*: ordered unique non-`"NONE"` `then.reason` codes **only from matched rules whose `then.decision` equals the winning rule-engine decision** (excluding reason codes from lower-priority decisions), falling back to `["NONE"]` if all winning-decision rules had `"NONE"`.
      - `freeze_triggered`: `true` iff final decision after Step 5 is `"DECLINE"` and **at least one** matched rule with `then.decision == "DECLINE"` had `then.freeze == true` (explicit in Problem Statement §10.2 Step 6).
 5. **Post-Rule Pipeline (Steps 5–7)**:
    - **Step 5 (Hold Capacity Override)**: If `decision == "HOLD"` and the Dhaka clock hour of `event.ts` already reached `hold_capacity_per_hour`, override `decision = "APPROVE"` and `reason_codes = ["HOLD_CAPACITY_EXCEEDED"]` while keeping `matched_rules` intact.
    - **Step 6 (Freeze Action)**: Emit `actions = [{"type": "FREEZE", "account_id": event.account_id}]` and permanently freeze `event.account_id` for the rest of the night iff `decision == "DECLINE"` and `freeze_triggered == true`; else `actions = []`.
 
-> **Ambiguity Note on Multi-Match Aggregation**: As noted in `docs/requirements.md` §9, neither PDF explicitly specifies a formula when two rules with *different* decisions or *duplicate* reason codes both match (`stop: false`). Severity precedence (`DECLINE > HOLD > APPROVE`) and first-seen deduplication of non-`"NONE"` reason codes (with `["NONE"]` fallback) are the standard fraud-engine semantics consistent with Night 0's `R-ATO-03` (`HOLD` + `stop: false`) and Problem Statement §8.2 (`"From the matched rules... Order matters. [\"NONE\"] when there is nothing to report"`) and §10.2 Step 6 (`"The final decision is DECLINE and any matched DECLINE rule has \"freeze\": true"`).
+> **Organizer Clarification Note on Multi-Match Aggregation**: Per Authoritative Organizer Clarifications 1 & 2, when multiple rules match (`stop: false`), the winning Step-4 decision is chosen by strict precedence `DECLINE > HOLD > APPROVE`, `matched_rules` preserves all matching rule IDs in evaluation order, and `reason_codes` retains reasons **only from matched rules whose decision equals that winning decision** (deduplicated in first-seen evaluation order, with `["NONE"]` fallback if all winning rules had `"NONE"`).
 
 ---
 

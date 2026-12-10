@@ -268,8 +268,8 @@ def test_priority_codepoint_tiebreak_disabled_skip_and_stop_short_circuit() -> N
     # Tie at priority 10 broken by id ascending: "R-A" < "R-B"!
     # R-A matches (HOLD, ACCOUNT_TAKEOVER, stop=False) -> R-B matches (DECLINE, MULE_ACTIVITY, stop=True) -> stops before R-C-AFTER-STOP!
     assert result.matched_rules == ["R-A", "R-B"]
-    assert result.decision == RuleDecision.DECLINE  # A1: DECLINE > HOLD > APPROVE
-    assert result.reason_codes == ["ACCOUNT_TAKEOVER", "MULE_ACTIVITY"]
+    assert result.decision == RuleDecision.DECLINE  # Clarification 1: DECLINE > HOLD > APPROVE
+    assert result.reason_codes == ["MULE_ACTIVITY"]  # Clarification 2: reasons only from winning DECLINE rule(s)
     assert result.any_matched_decline_freeze is False
     # A5 (§8.2): account.balance IS read by enabled rule R-C-AFTER-STOP, while disabled R-DISABLED-00's f.card_30m is excluded!
     assert result.facts == {"account.balance": 100000}
@@ -405,7 +405,7 @@ def test_pipeline_integration_freeze_hold_capacity_and_money_in_non_money_bypass
     r_tr3 = client.post("/decide", json=tr3)
     assert r_tr3.json()["decision"] == "DECLINE"
     assert r_tr3.json()["matched_rules"] == ["R-HOLD-10K", "R-DECLINE-FRZ-40K"]
-    assert r_tr3.json()["reason_codes"] == ["ACCOUNT_TAKEOVER", "MULE_ACTIVITY"]
+    assert r_tr3.json()["reason_codes"] == ["MULE_ACTIVITY"]
     assert r_tr3.json()["actions"] == [{"type": "FREEZE", "account_id": "A-113"}]
     assert r_tr3.json()["balance_after"] == 70_000
 

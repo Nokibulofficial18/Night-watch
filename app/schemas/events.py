@@ -214,9 +214,16 @@ class BaseEvent(NightWatchBaseModel):
         return self.model_dump(mode="json", exclude_unset=True)
 
     def canonical_fingerprint(self) -> str:
-        """Return type-safe canonical JSON string (preventing Python True == 1 collisions)."""
+        """
+        Return type-safe canonical JSON string (preventing Python True == 1 collisions).
+
+        Per Organizer Clarification 3: two deliveries are duplicates when they share the
+        same session_id, seq, and documented payload excluding 'received_at'.
+        """
+        fingerprint_payload = self.canonical_dict()
+        fingerprint_payload.pop("received_at", None)
         return json.dumps(
-            self.canonical_dict(),
+            fingerprint_payload,
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,

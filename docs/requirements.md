@@ -427,22 +427,20 @@ Each graded field of each response on hidden nights is **one check**: HTTP statu
 
 In keeping with strict engineering discipline (*identify ambiguities rather than silently guessing*), the following areas are underspecified or require explicit interpretation choices across the two PDFs:
 
-1. **Multi-Rule Match Aggregation (`stop: false`) for `decision` and `reason_codes`**:
-   - *What is explicit*: Rules are sorted by `(priority ASC, id ASC)`. Disabled rules are skipped. When `stop: true` matches, evaluation stops. When `stop: false` matches, evaluation continues. `matched_rules` lists all matched rule IDs in evaluation order. Step 6 checks whether *"the final decision is `DECLINE` and any matched `DECLINE` rule has `"freeze": true`"*.
-   - *What is omitted in both PDFs*: Neither PDF explicitly states how `decision` is chosen if two rules with **different** decisions both match (e.g., Rule A says `HOLD, stop: false` and Rule B says `DECLINE` or `APPROVE`), nor whether `reason_codes` deduplicates repeated fraud family codes or strips `"NONE"` when paired with a non-`"NONE"` code.
-   - *Analysis & Recommended Resolution* (detailed further in `docs/rule-language.md` §7):
-     - **Decision Precedence**: Severity ordering `DECLINE > HOLD > APPROVE` aligns with banking risk semantics (why Night 0 `R-ATO-03` says *"hold it for the analysts..., and keep checking the rest"* — continuing allows either another `HOLD` rule to attach an additional fraud family or a subsequent `DECLINE` rule to escalate to `DECLINE`, whereas allowlist `APPROVE` rules use `stop: true`).
-     - **Reason Codes**: Collect `rule.then.reason` from matched rules in evaluation order, deduplicate while preserving first-seen order, and omit `"NONE"` if at least one non-`"NONE"` fraud family matched (returning `["NONE"]` only if all matched rules had `"NONE"`, or no rule matched and `default.reason == "NONE"`).
+1. **Multi-Rule Match Aggregation (`stop: false`) for `decision` and `reason_codes` — *[Resolved by Authoritative Organizer Clarifications 1 & 2]***:
+   - *What is explicit in PDFs*: Rules are sorted by `(priority ASC, id ASC)`. Disabled rules are skipped. When `stop: true` matches, evaluation stops. When `stop: false` matches, evaluation continues. `matched_rules` lists all matched rule IDs in evaluation order. Step 6 checks whether *"the final decision is `DECLINE` and any matched `DECLINE` rule has `"freeze": true`"*.
+   - *Authoritative Organizer Resolution*:
+     - **Clarification 1 (Decision Precedence)**: Select the strictest decision across matched rules using `DECLINE > HOLD > APPROVE`.
+     - **Clarification 2 (`reason_codes` Scope)**: The final `reason_codes` array contains reason codes **only from matched rules whose decision equals the winning rule-engine decision** (excluding reason codes from lower-priority decisions), preserving deterministic first-seen evaluation order, deduplicating repeated codes, omitting `"NONE"` when at least one non-`"NONE"` code exists on the winning rules, and falling back to `["NONE"]` when all winning rules have `"NONE"`.
 
 2. **`facts` Set When an Earlier Rule Stops Evaluation (`stop: true`)**:
    - *What is explicit*: Problem Statement §8.2 states: *"Every response that reached the rule engine carries the value of **every feature and every built-in fact that an enabled rule of the live ruleset reads**, computed for this event, with `null` for a missing value. Do not echo `event.*` fields, disabled rules' facts, or features no rule reads."*
    - *Subtlety*: Does *"that an enabled rule of the live ruleset reads"* mean the **static union** across all `enabled: true` rules in the active ruleset, even if an earlier priority rule matched with `stop: true` (or short-circuited inside `all`/`any`)?
    - *Analysis*: Yes — §8.2 explicitly defines the excluded sets (`event.*`, disabled rules' facts, and features *no* rule reads) without excluding enabled rules skipped after `stop: true` or short-circuited boolean branches (confirmed in Night 0 `seq: 6` where `R-ATO-02` failed but all its built-in/feature facts were still emitted alongside `R-ATO-03`'s facts). Computing the static union over all `enabled: true` rules of the live ruleset matches the literal wording of §8.2.
 
-3. **Payload Comparison Scope for Duplicate vs `409 PAYLOAD_MISMATCH`**:
-   - *What is explicit*: §6 says *"same `seq`, same payload"*; §7.2 says *"Fields that are not listed in this document may appear on any event. Ignore them."*
-   - *Subtlety*: Could a duplicate delivery carry different unlisted extra fields or different JSON key ordering?
-   - *Analysis*: JSON object equality must be key-order-independent. Comparing canonicalized documented fields for that event `type` (plus envelope fields `session_id`, `seq`, `type`, `ts`, `received_at`, while ignoring undocumented extra fields per §7.2) strictly obeys both §6 and §7.2.
+3. **Payload Comparison Scope for Duplicate vs `409 PAYLOAD_MISMATCH` — *[Resolved by Authoritative Organizer Clarification 3]***:
+   - *What is explicit in PDFs*: §6 says *"same `seq`, same payload"*; §7.2 says *"Fields that are not listed in this document may appear on any event. Ignore them."*
+   - *Authoritative Organizer Resolution (Clarification 3)*: Two deliveries are duplicates when they share the same `session_id`, `seq`, and documented payload **excluding `received_at`**. A different `received_at` alone does not cause a `409 PAYLOAD_MISMATCH` conflict, while `ts` and all other documented payload fields (ignoring undocumented extra fields per §7.2 and JSON key order) remain included in canonical comparison.
 
 4. **Multi-Gap Timeout Timing**:
    - *What is explicit*: `gap_timeout_ms = 1500` ms; HTTP timeout = `8000` ms; wave stagger `<= 100` ms.

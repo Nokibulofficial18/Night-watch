@@ -159,9 +159,9 @@ When a Stage-2-validated event with sequence number `seq` enters `SessionSequenc
 | `seq < session.next_seq` and `seq not in session.completed` | Slot `seq` timed out earlier and was given up. | `409 STALE_SEQ` |
 | `seq >= session.next_seq` (new) | Register in sequencer; execute immediately if `seq == next_seq`, else buffer and await turn/deadline. | `200` (or `422` on failed compile) |
 
-### Canonical Payload Comparison **[Architectural Recommendation]**
-- Per Problem Statement §7.2 (*"Fields that are not listed in this document may appear on any event. Ignore them."*), canonicalize each validated event to a normalized Python `dict` containing **only the documented fields for that `type`** (distinguishing `memo` absent/null consistently or keeping documented field values exact, including `ts` and `received_at`). Python `dict == dict` comparison is naturally key-order-independent and type-strict (modulo `bool`/`int` check: in Python `{ "a": True } == { "a": 1 }` evaluates to `True`! Therefore canonical payload equality **must** compare `(type(v), v)` recursively or canonical JSON string `json.dumps(canonical_dict, sort_keys=True)` where `true` and `1` serialize distinctly as `"true"` vs `"1"`!).
-  > **Critical Python Detail**: Using `json.dumps(canonical_dict, sort_keys=True, ensure_ascii=False)` for payload fingerprinting completely eliminates Python's `True == 1` dictionary equality pitfall!
+### Canonical Payload Comparison **[Problem Statement §7.2 + Organizer Clarification 3]**
+- Per Problem Statement §7.2 (*"Fields that are not listed in this document may appear on any event. Ignore them."*) and **Authoritative Organizer Clarification 3** (*two deliveries are duplicates when they share the same `session_id`, `seq`, and payload excluding `received_at`*), canonicalize each validated event to a normalized Python `dict` containing **only the documented fields for that `type` minus `received_at`** (distinguishing `memo` absent vs `null` via `exclude_unset=True`, and keeping `session_id`, `seq`, `type`, `ts`, and all documented field values exact).
+  > **Critical Python Detail**: Serializing the canonical `dict` (after popping `"received_at"`) with `json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)` guarantees key-order independence, excludes `received_at` from duplicate/conflict checks, and eliminates Python's `True == 1` dictionary equality pitfall!
 
 ---
 
