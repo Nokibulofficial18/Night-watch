@@ -366,7 +366,7 @@ def extract_entity_scope(phrase: str, *, default_for_events: frozenset[EventType
         return EntityKey.COUNTERPARTY_ACCOUNT_ID
     if re.search(r"\b(?:of|on|with|for|from)\s+(?:the\s+same|this|the)\s+card\b", low):
         return EntityKey.CARD_ID
-    if re.search(r"\b(?:of|on|from|with|for)\s+(?:the\s+same|this|the)\s+device\b", low):
+    if re.search(r"\b(?:of|on|from|with|for|by|using)\s+(?:the\s+same|this|the)\s+device\b", low):
         return EntityKey.DEVICE_ID
     if re.search(r"\b(?:of|from|for|by|on)\s+(?:the\s+same|this|their|the)\s+account\b", low):
         return EntityKey.ACCOUNT_ID
@@ -458,14 +458,14 @@ def _detect_extra_filter(low: str, event_set: frozenset[EventType]) -> EventFilt
             return EventFilterKind.LOGIN_SUCCEEDED
 
     if re.search(
-        r"\b(?:(?:amount|of)\s+(?:is\s+)?(?:at\s+least\s+10000|10000(?:\s+taka)?\s+or\s+more)|"
-        r"at\s+least\s+10000(?:\s+taka)?)\b",
+        r"\b(?:(?:amount|of|for|worth)\s+(?:is\s+)?(?:at\s+least\s+10000|10000(?:\s+taka)?\s+or\s+more)|"
+        r"at\s+least\s+10000(?:\s+taka)?|10000(?:\s+taka)?\s+or\s+more)\b",
         low,
     ):
         return EventFilterKind.AMOUNT_GTE_10000
 
     if re.search(
-        r"\b(?:(?:amount|of)\s+(?:is\s+)?(?:at\s+most\s+100|no\s+more\s+than\s+100|100(?:\s+taka)?\s+or\s+less)|"
+        r"\b(?:(?:amount|of|for|worth)\s+(?:is\s+)?(?:at\s+most\s+100|no\s+more\s+than\s+100|100(?:\s+taka)?\s+or\s+less)|"
         r"(?:at\s+most|no\s+more\s+than)\s+100(?:\s+taka)?|100(?:\s+taka)?\s+or\s+less)\b",
         low,
     ):
@@ -598,7 +598,8 @@ def try_resolve_historical_feature_subject(subject: str) -> str | None:
     target_field: str | None = None
 
     m_dist = re.search(
-        r"\b(?:different|distinct)\s+(?:(?:mfs|sending|payer|source|user)\s+)?"
+        r"\b(?:different|distinct)\s+"
+        r"(?:(?:mfs(?:\s+cash[- ]?out)?|cash[- ]?out|sending|payer|source|bank|customer|login|user)\s+)*"
         r"(?P<tgt>agents?|customers?|people|users?|devices?|accounts?|senders?|payers?)\b",
         core_low,
     )
@@ -660,13 +661,20 @@ _SUBJECT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "account.balance",
         ),
         (
-            r"^(?:the\s+)?(?:hour\s+(?:(?:a|the)\s+clock\s+in\s+dhaka\s+showed|in\s+dhaka|on\s+(?:a|the)\s+dhaka\s+clock)(?:\s+when\s+(?:the|this)\s+event\s+happened)?|"
-            r"(?:the\s+)?dhaka\s+(?:clock\s+)?hour(?:\s+of\s+(?:the|this)\s+event|\s+when\s+(?:the|this)\s+event\s+happened)?|"
-            r"(?:the\s+)?hour\s+when\s+(?:the|this)\s+event\s+happened(?:\s+in\s+dhaka)?)$",
+            r"^(?:the\s+|this\s+)?(?:"
+            r"hour\s+(?:(?:a|the)\s+clock\s+in\s+dhaka\s+showed|in\s+dhaka|on\s+(?:a|the)\s+dhaka\s+clock)(?:\s+when\s+(?:the|this)\s+(?:event|transaction|payment|transfer)\s+happened)?"
+            r"|dhaka\s+(?:clock\s+)?hour(?:\s+of\s+(?:the|this)\s+(?:event|transaction|payment|transfer)|\s+when\s+(?:the|this)\s+(?:event|transaction|payment|transfer)\s+happened)?"
+            r"|hour\s+when\s+(?:the|this)\s+(?:event|transaction|payment|transfer)\s+happened(?:\s+in\s+dhaka)?"
+            r"|(?:transaction|event|payment|transfer)(?:'s)?\s+hour(?:\s+in\s+dhaka)?"
+            r"|hour\s+of\s+(?:the|this)\s+(?:transaction|event|payment|transfer)(?:\s+in\s+dhaka)?"
+            r")$",
             "txn.hour",
         ),
         (
-            r"^whether\s+(?:where\s+(?:this|the)\s+event\s+was\s+made|the\s+(?:event's\s+)?(?:place|city|location|geo))\s+is\s+(?:exactly\s+)?(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place|location)$",
+            r"^whether\s+(?:"
+            r"where\s+(?:this|the)\s+(?:event|payment|transaction|transfer|mfs\s+cash[- ]?out|cash[- ]?out)\s+was\s+made"
+            r"|(?:the|this)\s+(?:(?:event|payment|transaction|transfer|mfs\s+cash[- ]?out|cash[- ]?out)(?:'s)?\s+)?(?:place|city(?:\s+or\s+district)?|district|location|geo)"
+            r")\s+(?:is(?:\s+equal\s+to)?|matches|equals)\s+(?:exactly\s+)?(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place|location|geo)$",
             "txn.geo_is_home",
         ),
         (
@@ -684,11 +692,15 @@ _SUBJECT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             "counterparty.first_seen_days",
         ),
         (
-            r"^whether\s+(?:(?:the\s+bank's\s+)?analysts\s+have\s+confirmed\s+(?:this|the)\s+payee\s+as\s+a\s+fraudster|(?:this|the)\s+payee\s+is\s+a\s+confirmed\s+fraudster)$",
+            r"^whether\s+(?:"
+            r"(?:(?:the\s+bank(?:'s\s+analysts)?|(?:the\s+)?analysts)\s+(?:has|have)\s+confirmed\s+(?:this|the)\s+(?:payee|counterparty)\s+as\s+a\s+fraudster)"
+            r"|(?:(?:this|the)\s+(?:payee|counterparty)\s+(?:is|has\s+been)\s+confirmed(?:\s+by\s+(?:the\s+bank(?:'s\s+analysts)?|(?:the\s+)?analysts))?\s+as\s+a\s+fraudster)"
+            r"|(?:(?:this|the)\s+(?:payee|counterparty)\s+is\s+a\s+confirmed\s+fraudster)"
+            r")$",
             "counterparty.confirmed_fraud",
         ),
         (
-            r"^(?:the\s+)?(?:(?:full|whole)\s+)?minutes(?:\s+that\s+had\s+passed(?:\s*,\s*when\s+this\s+event\s+happened\s*,?)?)?\s+since\s+(?:this|the)\s+customer\s+(?:last\s+)?added\s+(?:this|the)\s+payee\s+as\s+a\s+beneficiary$",
+            r"^(?:the\s+)?(?:number\s+of\s+)?(?:(?:full|whole)\s+)?minutes(?:\s+that\s+had\s+passed(?:\s*,\s*when\s+this\s+event\s+happened\s*,?)?)?\s+since\s+(?:this|the)\s+customer\s+(?:last\s+)?added\s+(?:this|the)\s+payee\s+as\s+a\s+beneficiary$",
             "counterparty.mins_since_beneficiary_add",
         ),
         # --- 36 Official event.<path> Fields ---

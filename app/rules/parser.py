@@ -894,6 +894,13 @@ def _try_parse_active_window_verb_leaf(clause: str) -> LeafCondition | None:
     low = clause.lower()
     if not re.search(r"\bin\s+the\s+(?:last\s+|past\s+)?\d+\s+minutes?\b", low):
         return None
+    # Noun-phrase metric subjects ("the number of ...", "how many ...", "the sum of ...", "whether ...")
+    # always evaluate their final comparison via L2a-L2g, even when containing an embedded amount filter.
+    if re.match(
+        r"^(?:(?:the\s+)?(?:number|count|sum|total|largest|maximum|max|highest|biggest)\s+of\b|how\s+many\b|whether\b)",
+        low,
+    ):
+        return None
     # Skip if the numeric comparison is at the very end after 'is'/'was'/'equals' (handled by L2)
     if re.search(
         r"\b(?:is|was|equals|equal\s+to)\s+(?:(?:at\s+least|no\s+more\s+than|at\s+most|more\s+than|greater\s+than|less\s+than|fewer\s+than|not\s+equal\s+to|something\s+other\s+than)\s+)?-?\d+(?:\s+taka)?(?:\s+or\s+(?:more|less))?$",
@@ -1013,17 +1020,17 @@ def _try_parse_natural_predicate_leaf(clause: str, literals: tuple[str, ...]) ->
 
     # 2. counterparty.confirmed_fraud
     if re.match(
-        r"^(?:(?:the\s+bank's\s+)?analysts\s+have\s+confirmed\s+(?:this|the)\s+payee\s+as\s+a\s+fraudster|"
-        r"(?:this|the)\s+payee\s+(?:is|has\s+been)\s+confirmed(?:\s+by\s+(?:the\s+bank's\s+|the\s+)?analysts)?\s+as\s+a\s+fraudster|"
-        r"(?:this|the)\s+payee\s+is\s+a\s+confirmed\s+fraudster)$",
+        r"^(?:(?:the\s+bank(?:'s\s+analysts)?|(?:the\s+)?analysts)\s+(?:has|have)\s+confirmed\s+(?:this|the)\s+(?:payee|counterparty)\s+as\s+a\s+fraudster|"
+        r"(?:this|the)\s+(?:payee|counterparty)\s+(?:is|has\s+been)\s+confirmed(?:\s+by\s+(?:the\s+bank(?:'s\s+analysts)?|(?:the\s+)?analysts))?\s+as\s+a\s+fraudster|"
+        r"(?:this|the)\s+(?:payee|counterparty)\s+is\s+a\s+confirmed\s+fraudster)$",
         s,
         flags=re.IGNORECASE,
     ):
         return LeafCondition("counterparty.confirmed_fraud", Operator.EQ, True)
 
     if re.match(
-        r"^(?:(?:the\s+bank's\s+)?analysts\s+have\s+not\s+confirmed\s+(?:this|the)\s+payee\s+as\s+a\s+fraudster|"
-        r"(?:this|the)\s+payee\s+is\s+not\s+(?:confirmed\s+as\s+)?a\s*(?:confirmed\s+)?fraudster)$",
+        r"^(?:(?:the\s+bank(?:'s\s+analysts)?|(?:the\s+)?analysts)\s+(?:has|have)\s+not\s+confirmed\s+(?:this|the)\s+(?:payee|counterparty)\s+as\s+a\s+fraudster|"
+        r"(?:this|the)\s+(?:payee|counterparty)\s+is\s+not\s+(?:confirmed\s+as\s+)?a\s*(?:confirmed\s+)?fraudster)$",
         s,
         flags=re.IGNORECASE,
     ):
@@ -1031,16 +1038,18 @@ def _try_parse_natural_predicate_leaf(clause: str, literals: tuple[str, ...]) ->
 
     # 3. txn.geo_is_home
     if re.match(
-        r"^(?:(?:this|the|it)\s+(?:(?:event|transfer|mfs\s+cash[- ]?out|cash[- ]?out|payment)\s+)?(?:is|was)\s+made\s+in\s+(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place)|"
-        r"where\s+(?:this|the)\s+event\s+was\s+made\s+is\s+(?:exactly\s+)?(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place))$",
+        r"^(?:(?:this|the|it)\s+(?:(?:event|transfer|mfs\s+cash[- ]?out|cash[- ]?out|payment|transaction)\s+)?(?:is|was)\s+made\s+in\s+(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place|location)|"
+        r"where\s+(?:this|the)\s+(?:event|payment|transaction|transfer|cash[- ]?out)\s+was\s+made\s+is\s+(?:exactly\s+)?(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place|location)|"
+        r"(?:the|this)\s+(?:(?:event|payment|transaction|transfer|cash[- ]?out)(?:'s)?\s+)?(?:place|city(?:\s+or\s+district)?|district|location|geo)\s+matches\s+(?:exactly\s+)?(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place|location|geo))$",
         s,
         flags=re.IGNORECASE,
     ):
         return LeafCondition("txn.geo_is_home", Operator.EQ, True)
 
     if re.match(
-        r"^(?:(?:this|the|it)\s+(?:(?:event|transfer|mfs\s+cash[- ]?out|cash[- ]?out|payment)\s+)?(?:is|was)\s+(?:made\s+(?:outside|away\s+from)|not\s+made\s+in)\s+(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place)|"
-        r"where\s+(?:this|the)\s+event\s+was\s+made\s+is\s+not\s+(?:exactly\s+)?(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place))$",
+        r"^(?:(?:this|the|it)\s+(?:(?:event|transfer|mfs\s+cash[- ]?out|cash[- ]?out|payment|transaction)\s+)?(?:is|was)\s+(?:made\s+(?:outside|away\s+from)|not\s+made\s+in)\s+(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place|location)|"
+        r"where\s+(?:this|the)\s+(?:event|payment|transaction|transfer|cash[- ]?out)\s+was\s+made\s+is\s+not\s+(?:exactly\s+)?(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place|location)|"
+        r"(?:the|this)\s+(?:(?:event|payment|transaction|transfer|cash[- ]?out)(?:'s)?\s+)?(?:place|city(?:\s+or\s+district)?|district|location|geo)\s+does\s+not\s+match\s+(?:exactly\s+)?(?:the\s+|this\s+)?customer's\s+(?:usual|home)\s+(?:city(?:\s+or\s+district)?|district|place|location|geo))$",
         s,
         flags=re.IGNORECASE,
     ):
@@ -1242,18 +1251,23 @@ def _parse_leaf_condition(clause: str, literals: tuple[str, ...]) -> LeafConditi
         return LeafCondition(fact, op, vals)
 
     # L2e: Explicit 'neq' ("is not equal to", "is something other than", "does not equal")
-    m_neq = re.match(
-        r"^(?P<subj>.+?)\s+(?:(?:is|was)\s+(?:not\s+equal\s+to|something\s+other\s+than|other\s+than)|does\s+not\s+equal)\s+(?P<rhs>.+)$",
-        s,
-        flags=re.IGNORECASE,
+    neq_matches = list(
+        re.finditer(
+            r"\s+(?:(?:is|was)\s+(?:not\s+equal\s+to|something\s+other\s+than|other\s+than)|does\s+not\s+equal)\s+",
+            s,
+            flags=re.IGNORECASE,
+        )
     )
-    if m_neq:
-        fact = resolve_subject_identifier(m_neq.group("subj"))
-        val = _parse_single_value(m_neq.group("rhs"), fact, literals)
+    if neq_matches:
+        last_neq = neq_matches[-1]
+        fact = resolve_subject_identifier(s[: last_neq.start()].strip())
+        val = _parse_single_value(s[last_neq.end() :].strip(), fact, literals)
         return LeafCondition(fact, Operator.NEQ, val)
 
-    # L2f: Numeric boundary operators (gte, lte, gt, lt)
-    # Check age_band "60 or more" exception before numeric `or more`
+    # L2f: Numeric boundary operators (gte, lte, gt, lt) on the final comparison of the clause.
+    # Anchored at '$' so embedded feature filters (e.g. "with an amount of at most 100 Taka"
+    # or "with an amount of at least 10000 Taka") stay inside `subj` rather than splitting early.
+    # Check age_band "60 or more" exception before numeric `or more`.
     m_num_op = re.match(
         r"^(?P<subj>.+?)\s+(?:"
         r"(?:(?:is|was|equals)\s+)?at\s+least\s+(?P<gte1>-?\d+)"
@@ -1263,7 +1277,7 @@ def _parse_leaf_condition(clause: str, literals: tuple[str, ...]) -> LeafConditi
         r"|(?:(?:is|was)\s+)?(?:more|greater)\s+than\s+(?P<gt1>-?\d+)"
         r"|exceeds\s+(?P<gt2>-?\d+)"
         r"|(?:(?:is|was)\s+)?(?:less|fewer)\s+than\s+(?P<lt1>-?\d+)"
-        r")(?:\s+(?:taka|minutes?|days?|percent|%|times|events?|payments?|transfers?|logins?))?$",
+        r")(?:\s+(?:taka|minutes?|days?|percent|%|times|events?|payments?|transfers?|logins?|cash[- ]?outs?|transactions?|agents?|devices?|accounts?|customers?|people|senders?|payers?|bills?))?$",
         s,
         flags=re.IGNORECASE,
     )
@@ -1285,17 +1299,10 @@ def _parse_leaf_condition(clause: str, literals: tuple[str, ...]) -> LeafConditi
         raw_n = m_num_op.group("lt1")
         return LeafCondition(fact, Operator.LT, int(raw_n))
 
-    # Reject non-integer operand passed to numeric inequality operator (e.g. "is at least \"high\"")
-    if re.search(
-        r"\b(?:at\s+least|no\s+more\s+than|at\s+most|more\s+than|greater\s+than|less\s+than|fewer\s+than)\b",
-        s,
-        flags=re.IGNORECASE,
-    ):
-        raise CompilationFailedError(f"Numeric boundary operator requires an integer value: {s!r}")
-
     # L2g: Equality ('equals', 'is equal to', 'is', 'was') and 'is not <val>' -> neq
-    # Match the LAST copula before the RHS so subjects containing 'was' (like 'where this event was made')
-    # stay intact on the LHS!
+    # Match the LAST copula before the RHS so subjects containing 'was'/'is' or an embedded
+    # feature filter (e.g. "with an amount of at most 100 Taka ... is equal to 1") stay intact
+    # on the LHS while malformed numeric RHS expressions (e.g. 'is at least "fifty"') still fail!
     copula_matches = list(
         re.finditer(
             r"\s+(?P<cop>equals|(?:is|was)\s+equal\s+to|(?:is|was)\s+not|(?:is|was))\s+",
@@ -1307,11 +1314,27 @@ def _parse_leaf_condition(clause: str, literals: tuple[str, ...]) -> LeafConditi
         last_cop = copula_matches[-1]
         subj_part = s[: last_cop.start()].strip()
         rhs_part = s[last_cop.end() :].strip()
+        if re.search(
+            r"^(?:at\s+least|no\s+more\s+than|at\s+most|more\s+than|greater\s+than|less\s+than|fewer\s+than)\b"
+            r"|\s+or\s+(?:more|less)$",
+            rhs_part,
+            flags=re.IGNORECASE,
+        ):
+            raise CompilationFailedError(
+                f"Numeric boundary operator requires an integer value: {s!r}"
+            )
         cop_low = re.sub(r"\s+", " ", last_cop.group("cop").lower())
         fact = resolve_subject_identifier(subj_part)
         val = _parse_single_value(rhs_part, fact, literals)
         op = Operator.NEQ if cop_low in ("is not", "was not") else Operator.EQ
         return LeafCondition(fact, op, val)
+
+    if re.search(
+        r"\b(?:at\s+least|no\s+more\s+than|at\s+most|more\s+than|greater\s+than|less\s+than|fewer\s+than)\b",
+        s,
+        flags=re.IGNORECASE,
+    ):
+        raise CompilationFailedError(f"Numeric boundary operator requires an integer value: {s!r}")
 
     raise CompilationFailedError(f"Unrecognized or incomplete condition clause: {s!r}")
 

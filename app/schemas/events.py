@@ -209,6 +209,13 @@ class BaseEvent(NightWatchBaseModel):
     ts: DhakaTimestamp
     received_at: DhakaTimestamp
 
+    @model_validator(mode="after")
+    def _validate_received_at_not_before_ts(self) -> "BaseEvent":
+        """Enforce Problem Statement §7.2: received_at must be >= ts."""
+        if parse_dhaka_timestamp(self.received_at) < parse_dhaka_timestamp(self.ts):
+            raise ValueError("received_at cannot be earlier than ts")
+        return self
+
     def canonical_dict(self) -> dict[str, Any]:
         """Return documented fields only (ignoring unlisted extra fields per §7.2)."""
         return self.model_dump(mode="json", exclude_unset=True)

@@ -82,7 +82,7 @@ def build_valid_event(
     session_id: str = "S-014",
     seq: int = 2,
     ts: str = "2026-12-10T22:40:00+06:00",
-    received_at: str = "2026-12-10T22:40:02+06:00",
+    received_at: str | None = None,
 ) -> dict[str, Any]:
     """Construct a schema-valid payload for any of the 15 official event types."""
     if event_type == "SESSION_START":
@@ -90,12 +90,18 @@ def build_valid_event(
         payload["seq"] = seq
         return payload
 
+    resolved_received_at = (
+        received_at
+        if received_at is not None
+        else ("2026-12-10T22:40:02+06:00" if ts == "2026-12-10T22:40:00+06:00" else ts)
+    )
+
     envelope: dict[str, Any] = {
         "session_id": session_id,
         "seq": seq,
         "type": event_type,
         "ts": ts,
-        "received_at": received_at,
+        "received_at": resolved_received_at,
     }
 
     if event_type == "RULES_UPDATE":
