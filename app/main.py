@@ -1,0 +1,53 @@
+"""FastAPI application factory and global exception contract for Night Watch."""
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.api.routes import router
+from app.domain.constants import ErrorCode
+from app.domain.errors import NightWatchError
+from app.storage.base import PassthroughRuleCompiler, RuleCompilerProtocol, SessionStore
+from app.storage.memory import InMemorySessionStore
+
+
+def create_app(
+    *,
+    session_store: SessionStore | None = None,
+    rule_compiler: RuleCompilerProtocol | None = None,
+) -> FastAPI:
+    """Create a configured Night Watch FastAPI instance with isolated dependencies."""
+    application = FastAPI(
+        title="Night Watch",
+        version="0.1.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+
+    application.state.session_store = (
+        session_store if session_store is not None else InMemorySessionStore()
+    )
+    application.state.rule_compiler = (
+        rule_compiler if rule_compiler is not None else PassthroughRuleCompiler()
+    )
+
+    @application.exception_handler(NightWatchError)
+    async def handle_night_watch_error(
+        _request: Request, exc: NightWatchError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content=exc.to_body())
+
+    @application.exception_handler(RequestValidationError)
+    async def handle_fastapi_validation_error(
+        _request: Request, _exc: RequestValidationError
+    ) -> JSONResponse:
+        # Safety net: never allow FastAPI's built-in HTTP 422 validation error to escape.
+        fallback = NightWatchError(ErrorCode.INVALID_FIELD)
+        return JSONResponse(status_code=fallback.status_code, content=fallback.to_body())
+
+    application.include_router(router)
+    return application
+
+
+app = create_app()
